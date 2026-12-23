@@ -211,3 +211,4 @@ def test_colab_notebook_is_valid_and_wires_full_rapidocr_flow():
     assert "--engine rapidocr" in code
     assert "import_ocr_results.py" in code
     assert "files.download" in code
+    assert "promo_ocr_outputs.zip" in code
