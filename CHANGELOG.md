@@ -8,7 +8,8 @@
 - Menambah 16 tes resmi; total 235 tes lulus.
 - Menambahkan antrean OCR selektif `runtime/promo_ocr_queue.csv`: hanya poster dari baris review tanpa teks produk atau artikel sukses tanpa baris produk tekstual, dengan filter logo/ikon/SVG, dedupe, dan batas 5 poster per artikel.
 - Menambahkan worker `src/promo_ocr_worker.py` yang dapat dijalankan lokal atau di Colab, mencatat status unduhan/OCR per gambar tanpa retry pada 401/403/429, dan menulis `runtime/promo_ocr_results.csv` sebagai bukti review tanpa mengubah harga.
-- Menambahkan notebook `docs/colab/Promo_OCR_Queue_Colab.ipynb`; `verify_outputs.py` kini juga mewajibkan `runtime/promo_ocr_queue.csv`. Total 249 tes lulus.
+- Menambahkan notebook `docs/colab/Promo_OCR_Queue_Colab.ipynb`; `verify_outputs.py` kini juga mewajibkan `runtime/promo_ocr_queue.csv`.
+- Menambahkan engine `--engine rapidocr` pada worker agar OCR bisa dijalankan lokal tanpa Tesseract; engine `tesseract` tetap tersedia. Total 251 tes lulus.
 
 ## 6 November 2026
 - Menggabungkan 27 modul tes menjadi 13 modul tematik; seluruh 219 kasus pytest tetap dipertahankan.

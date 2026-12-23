@@ -2,3 +2,7 @@
 requests>=2.31,<3
 beautifulsoup4>=4.12,<5
 openpyxl>=3.1,<4
+
+# Optional OCR worker engine (not needed by the collector):
+# rapidocr-onnxruntime>=1.4,<2   # local CPU OCR without system Tesseract
+# pytesseract>=0.3,<1           # requires a system Tesseract binary

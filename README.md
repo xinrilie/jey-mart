@@ -20,7 +20,8 @@ Pipeline Python untuk mengambil data promo dari halaman publik Hemat.id, Katalog
 - Worker terpisah `src/promo_ocr_worker.py` membaca antrean tersebut dan menulis `runtime/promo_ocr_results.csv` (`ocr_status`, `ocr_text`, `ocr_engine`, `ocr_confidence`, `error`, `processed_at`). Worker menghormati 401/403/429 tanpa retry dan tanpa melewati pembatasan; error per gambar dicatat tanpa menghentikan batch.
 - OCR hanya bukti review. Hasilnya tidak otomatis mengubah `promo_price`, `normal_price`, `verification_status`, atau status validasi produk.
 - Untuk laptop berspesifikasi rendah, jalankan collector secara lokal lalu proses antrean di Google Colab memakai `docs/colab/Promo_OCR_Queue_Colab.ipynb`: upload `src/promo_ocr_worker.py` dan `runtime/promo_ocr_queue.csv`, jalankan notebook, lalu unduh `promo_ocr_results.csv`.
-- Contoh lokal: `D:\Python312\python.exe -X utf8 src\promo_ocr_worker.py --queue runtime\promo_ocr_queue.csv --output runtime\promo_ocr_results.csv --lang eng+ind` (memerlukan Tesseract, Pillow, dan pytesseract).
+- Contoh lokal tanpa Tesseract (memakai RapidOCR yang sudah terpasang, CPU): `D:\Python312\python.exe -X utf8 src\promo_ocr_worker.py --queue runtime\promo_ocr_queue.csv --output runtime\promo_ocr_results.csv --engine rapidocr`. Uji kecil di laptop: sekitar 6–8 detik per poster dengan confidence ~0,94.
+- Contoh lokal dengan Tesseract: `D:\Python312\python.exe -X utf8 src\promo_ocr_worker.py --queue runtime\promo_ocr_queue.csv --output runtime\promo_ocr_results.csv --lang eng+ind` (memerlukan Tesseract, Pillow, dan pytesseract).
 
 ## Integritas referensi harga dan laporan katalog
 
@@ -66,7 +67,7 @@ Jangan menambahkan alias hanya karena dua nama terlihat mirip. Pastikan merek, m
 ## Tes regresi
 
 - Folder `tests/` berisi 15 modul tematik agar lebih mudah dinavigasi.
-- Seluruh 219 tes regresi lama tetap dipertahankan dan ditambah tes adapter resmi serta antrean/worker OCR; total 249 kasus pytest.
+- Seluruh 219 tes regresi lama tetap dipertahankan dan ditambah tes adapter resmi serta antrean/worker OCR; total 251 kasus pytest.
 - Jalankan `run.bat --test-only` untuk pemeriksaan offline atau `python -m pytest -q -p no:cacheprovider tests` dari root proyek.
 - Dua fungsi `main()` lama yang hanya memanggil ulang tes satu per satu dihapus; pytest menjadi runner tes.
 
@@ -75,7 +76,7 @@ Jangan menambahkan alias hanya karena dua nama terlihat mirip. Pastikan merek, m
 ```text
 .
 ├── src/          # collector, validasi, referensi harga, health check, dan ekspor
-├── tests/        # 15 modul tematik, 249 tes regresi offline
+├── tests/        # 15 modul tematik, 251 tes regresi offline
 ├── config/       # konfigurasi kategori dan alias SKU yang disetujui manual
 ├── data/         # seed referensi awal dan referensi yang ditinjau manual
 ├── output/       # katalog Excel/CSV; dibuat saat dijalankan, jangan commit

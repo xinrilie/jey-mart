@@ -376,3 +376,49 @@ def test_collector_main_writes_ocr_queue_for_review_candidate(tmp_path, monkeypa
     assert log_payload["ocr_queue"]["queued_images"] == 1
     assert log_payload["ocr_queue"]["ocr_executed"] is False
     assert "promo_ocr_queue.csv" in log_payload["output_files"]
+
+
+def test_format_rapidocr_result_joins_text_and_averages_confidence():
+    result = [
+        [None, "Promo Susu", 0.90],
+        [None, "Rp 10.000", 0.80],
+        [None, "   ", 0.50],
+        [None, "Teh Botol"],
+    ]
+    text, confidence = ocr_worker._format_rapidocr_result(result)
+    assert text == "Promo Susu Rp 10.000 Teh Botol"
+    assert confidence == "0.8500"
+    assert ocr_worker._format_rapidocr_result(None) == ("", "")
+    assert ocr_worker._format_rapidocr_result([]) == ("", "")
+
+
+def test_main_supports_rapidocr_engine(tmp_path, monkeypatch, capsys):
+    queue_path = tmp_path / "promo_ocr_queue.csv"
+    output_path = tmp_path / "promo_ocr_results.csv"
+    queue_row = ocr_queue.build_ocr_queue(
+        [_review_row()], [], [_image()], queued_at="2026-12-23T10:00:00+07:00"
+    )[0]
+    ocr_queue.write_ocr_queue(queue_path, [queue_row])
+
+    monkeypatch.setattr(
+        ocr_worker, "fetch_image",
+        lambda url: {"status": "ok", "content": b"img", "content_type": "image/jpeg"},
+    )
+    monkeypatch.setattr(
+        ocr_worker, "_rapidocr_engine",
+        lambda: (lambda content, content_type: ("Promo Susu Rp 10.000", "0.91")),
+    )
+
+    exit_code = ocr_worker.main([
+        "--queue", str(queue_path),
+        "--output", str(output_path),
+        "--engine", "rapidocr",
+    ])
+
+    assert exit_code == 0
+    with output_path.open("r", encoding="utf-8-sig", newline="") as handle:
+        results = list(csv.DictReader(handle))
+    assert results[0]["ocr_engine"] == "rapidocr"
+    assert results[0]["ocr_status"] == "ok"
+    assert results[0]["ocr_text"] == "Promo Susu Rp 10.000"
+    assert "tidak mengubah harga" in capsys.readouterr().out

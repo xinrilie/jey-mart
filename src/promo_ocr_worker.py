@@ -178,6 +178,41 @@ def _tesseract_engine(lang: str = "eng") -> Callable[[bytes, str], tuple[str, st
     return ocr
 
 
+def _format_rapidocr_result(result) -> tuple[str, str]:
+    lines: list[str] = []
+    scores: list[float] = []
+    for item in result or []:
+        if isinstance(item, (list, tuple)) and len(item) >= 2:
+            text = _text(item[1])
+            if text:
+                lines.append(text)
+                if len(item) >= 3:
+                    try:
+                        scores.append(float(item[2]))
+                    except (TypeError, ValueError):
+                        pass
+        elif isinstance(item, str) and _text(item):
+            lines.append(_text(item))
+    confidence = f"{sum(scores) / len(scores):.4f}" if scores else ""
+    return " ".join(lines), confidence
+
+
+def _rapidocr_engine() -> Callable[[bytes, str], tuple[str, str]]:
+    from rapidocr_onnxruntime import RapidOCR
+
+    engine = RapidOCR()
+
+    def ocr(content: bytes, content_type: str) -> tuple[str, str]:
+        import numpy as np
+        from PIL import Image
+
+        with Image.open(io.BytesIO(content)) as image:
+            array = np.asarray(image.convert("RGB"))
+        result, _ = engine(array)
+        return _format_rapidocr_result(result)
+    return ocr
+
+
 def _read_queue(path: Path) -> list[dict]:
     with Path(path).open("r", encoding="utf-8-sig", newline="") as handle:
         return list(csv.DictReader(handle))
@@ -187,14 +222,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--queue", type=Path, default=DEFAULT_QUEUE, help="CSV antrean OCR")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="CSV hasil OCR")
-    parser.add_argument("--engine", choices=("tesseract",), default="tesseract")
+    parser.add_argument(
+        "--engine", choices=("tesseract", "rapidocr"), default="tesseract",
+        help="Engine OCR: tesseract (butuh Tesseract) atau rapidocr (CPU, tanpa Tesseract)",
+    )
     parser.add_argument("--lang", default="eng", help="Bahasa Tesseract, misalnya eng atau eng+ind")
     args = parser.parse_args(argv)
     if not args.queue.is_file():
         print(f"ERROR: antrean OCR tidak ditemukan: {args.queue}", file=sys.stderr)
         return 1
     queue_rows = _read_queue(args.queue)
-    ocr_fn = _tesseract_engine(args.lang)
+    ocr_fn = _rapidocr_engine() if args.engine == "rapidocr" else _tesseract_engine(args.lang)
     results = run_ocr_worker(
         queue_rows,
         fetch_image=fetch_image,
