@@ -38,6 +38,11 @@ from promo_history import (
     load_history, seed_history_from_snapshot, merge_snapshot_into_history,
     update_history, carry_forward_rows, save_history, export_history_csv,
 )
+from promo_official_sources import (
+    OFFICIAL_CAMPAIGN_FIELDS, OFFICIAL_SOURCE_CONFIG,
+    annotate_products_with_official_campaigns, campaign_to_article_record,
+    fetch_official_campaigns,
+)
 
 ENGINE_DIR = Path(__file__).resolve().parent
 ROOT_DIR = ENGINE_DIR.parent
@@ -62,6 +67,7 @@ OUT_ARTICLES = RUNTIME_DIR / "promo_multisource_articles.csv"
 OUT_IMAGES = RUNTIME_DIR / "promo_multisource_catalog_images.csv"
 OUT_LOG = RUNTIME_DIR / "promo_multisource_runlog.json"
 OUT_REJECTED_CANDIDATES = RUNTIME_DIR / "promo_multisource_rejected_candidates.csv"
+OUT_OFFICIAL_CAMPAIGNS = RUNTIME_DIR / "promo_official_campaigns.csv"
 REJECTED_PRODUCT_CANDIDATES: list[dict] = []
 
 # Hemat pages with a single retailer slug are preferred. Combined comparison
@@ -94,6 +100,9 @@ SOURCE_SEEDS = {
         "https://www.scanharga.com/search/label/Hypermart",
         "https://www.scanharga.com/search/label/Alfamidi",
         "https://www.scanharga.com/search/label/Swalayan",
+    ],
+    "Alfagift (resmi)": [
+        "https://blog.alfagift.id/promo/feed/",
     ],
 }
 
@@ -176,6 +185,8 @@ PRODUCT_FIELDS = [
     "purchase_condition", "offer_text", "valid_from", "valid_until",
     "period_precision", "promo_status", "campaign_title", "campaign_type", "published_at",
     "source_name", "source_type", "verification_status", "source_url",
+    "campaign_verification_status", "official_campaign_key", "official_campaign_title",
+    "official_campaign_url", "official_campaign_match_score", "official_campaign_match_basis",
     "source_page_url", "source_item_url", "region_or_channel", "scraped_at",
     "price_parse_method", "price_basis", "discount_basis", "price_quality_flag",
     "promo_price_evidence_text", "normal_price_evidence_text", "discount_evidence_text",
@@ -890,6 +901,12 @@ def make_product_row(
         "source_name": source_name,
         "source_type": canonical_source_type(source_name),
         "verification_status": "aggregator_only",
+        "campaign_verification_status": "unverified",
+        "official_campaign_key": None,
+        "official_campaign_title": None,
+        "official_campaign_url": None,
+        "official_campaign_match_score": None,
+        "official_campaign_match_basis": None,
         "source_url": source_page_url,
         "source_page_url": source_page_url,
         "source_item_url": source_item_url,
@@ -1212,6 +1229,10 @@ def fetch_page(
 
 # Store article records per run without introducing a global data dependency.
 def run_source(session: requests.Session, source_name: str) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+    # Official feeds publish campaign records, never SKU price rows.
+    if source_name in OFFICIAL_SOURCE_CONFIG:
+        campaigns, log_entry = fetch_official_campaigns(session, source_name)
+        return [], [campaign_to_article_record(campaign) for campaign in campaigns], [], [log_entry]
     # Local discovery with explicit article record collection. Kept separate
     # to make failures and partial results visible in the run log.
     seeds = SOURCE_SEEDS[source_name]
@@ -1483,6 +1504,7 @@ def build_source_health_report(source_names, products, request_log, articles=(),
     """Summarize product freshness and article/image discovery yield per source."""
     report = {}
     for source_name in source_names:
+        is_official = source_name in OFFICIAL_SOURCE_CONFIG
         source_requests = [item for item in request_log if item.get("source_name") == source_name]
         source_products = [item for item in products if source_name in sources_in_row(item)]
         fresh_source_products = []
@@ -1520,8 +1542,13 @@ def build_source_health_report(source_names, products, request_log, articles=(),
             status = "request_failed"
         else:
             status = "no_request"
+        if is_official:
+            status = "fresh" if ok_requests else ("request_failed" if source_requests else "no_request")
 
-        if source_name == "Scanharga.com" and len(source_articles) >= 10 and len(fresh_source_products) <= 5 and source_images:
+        if is_official:
+            source_role = "official_campaign_reference"
+            role_note = "Feed resmi untuk verifikasi judul dan periode kampanye; bukan sumber harga SKU."
+        elif source_name == "Scanharga.com" and len(source_articles) >= 10 and len(fresh_source_products) <= 5 and source_images:
             source_role = "discovery_support"
             role_note = (
                 "Utamakan penemuan artikel dan indeks URL gambar; ekstraksi produk tekstual dipertahankan "
@@ -1551,6 +1578,7 @@ def build_source_health_report(source_names, products, request_log, articles=(),
             "articles_with_textual_product_rows": articles_with_products,
             "textual_product_rows_from_articles": textual_product_rows_from_articles,
             "image_references_found": len(source_images),
+            "official_campaigns_found": len(source_articles) if is_official else 0,
             "fresh_product_rows_per_article": round(len(fresh_source_products) / len(source_articles), 3) if source_articles else None,
             "rows_with_promo_price": len(price_rows),
             "promo_price_evidence_coverage": round(sum(bool(item.get("promo_price_evidence_text")) for item in price_rows) / len(price_rows), 3) if price_rows else None,
@@ -1695,6 +1723,12 @@ def main() -> None:
                 request_log.append({"source_name": source_name, "phase": "source", "status": "error", "error": f"{type(exc).__name__}: {exc}"})
                 say(f"[{source_name}] error: {type(exc).__name__}: {exc}")
 
+        official_campaigns = [
+            article for article in all_articles
+            if article.get("source_name") in OFFICIAL_SOURCE_CONFIG
+        ]
+        write_csv(OUT_OFFICIAL_CAMPAIGNS, official_campaigns, list(OFFICIAL_CAMPAIGN_FIELDS))
+
         # Only actually scraped records count as fresh observations. Source rows
         # previously retained in the snapshot are never treated as new sightings.
         fresh_rows_by_source = Counter(
@@ -1725,6 +1759,7 @@ def main() -> None:
         for row in products:
             row.setdefault("retained_from_previous_run", False)
             row["review_reason"] = row_review_reason(row)
+        official_match_summary = annotate_products_with_official_campaigns(products, official_campaigns)
 
         fresh_attributions_by_source = Counter()
         preserved_attributions_by_source = Counter()
@@ -1771,6 +1806,15 @@ def main() -> None:
                 "superseded_records_retained_in_history": sum(1 for row in history_rows if row.get("history_record_status") == "superseded"),
             },
             "sources": list(SOURCE_SEEDS),
+            "official_campaigns_found": len(official_campaigns),
+            "offer_rows_official_campaign_verified": official_match_summary["verified"],
+            "offer_rows_official_campaign_unverified": official_match_summary["unverified"],
+            "official_campaign_match_ambiguous": official_match_summary["ambiguous"],
+            "official_campaign_sources": {
+                name: source_health.get(name, {})
+                for name in OFFICIAL_SOURCE_CONFIG
+                if name in source_health
+            },
             "source_health": source_health,
             "article_selection_policy": (
                 "Prioritize active/current and upcoming periods parsed from visible article titles; "
@@ -1801,12 +1845,13 @@ def main() -> None:
             "image_references_found": len(all_images),
             "rejected_non_product_candidates": len(REJECTED_PRODUCT_CANDIDATES),
             "rejection_reasons": dict(Counter(x.get("rejection_reason", "unknown") for x in REJECTED_PRODUCT_CANDIDATES)),
-            "output_files": [OUT_ALL.name, OUT_ARTICLES.name, OUT_IMAGES.name, OUT_REJECTED_CANDIDATES.name, OUT_LOG.name, OUT_HISTORY.name],
+            "output_files": [OUT_ALL.name, OUT_ARTICLES.name, OUT_IMAGES.name, OUT_REJECTED_CANDIDATES.name, OUT_OFFICIAL_CAMPAIGNS.name, OUT_LOG.name, OUT_HISTORY.name],
             "limitations": [
                 "Data aggregator diberi verification_status=aggregator_only; bukan verifikasi resmi retailer.",
                 "URL poster/gambar promo dicatat di promo_multisource_catalog_images.csv sebagai referensi visual; gambar tidak diunduh untuk membaca teks atau harga.",
                 "Artikel tanpa periode eksplisit dapat berstatus active_estimated atau unknown dan perlu diperiksa.",
                 "Situs yang mengembalikan 401/403/429 tidak dicoba dilewati.",
+                "Feed resmi hanya memverifikasi kecocokan judul/periode kampanye; harga dan detail SKU tetap berasal dari teks agregator sampai ada sumber resmi eksplisit.",
             ],
             "request_log": request_log,
         }
@@ -1853,6 +1898,8 @@ def main() -> None:
         say(f"Baris perlu review        : {len(review)}")
         say(f"Referensi gambar katalog  : {len(all_images)}")
         say(f"Kandidat non-produk ditolak: {len(REJECTED_PRODUCT_CANDIDATES)}")
+        say(f"Kampanye resmi ditemukan   : {len(official_campaigns)}")
+        say(f"Baris cocok kampanye resmi : {official_match_summary['verified']}")
         say(f"Data teknis tersimpan     : {RUNTIME_DIR.name}/")
         say(f"Katalog akhir             : {OUTPUT_DIR.name}/Katalog_Promo_Final.xlsx dan .csv")
         say(f"Riwayat seluruh promo     : {OUT_HISTORY.relative_to(ROOT_DIR)}")

@@ -1,5 +1,12 @@
 # Riwayat Perubahan
 
+## 23 Desember 2026
+- Menambahkan adapter feed resmi Alfagift (`blog.alfagift.id/promo/feed/`) sebagai sumber verifikasi kampanye berperan `official_campaign_reference`; feed tidak menghasilkan harga SKU dan dihentikan pada 401/403/429 atau redirect keluar host.
+- Menambahkan verifikasi kampanye konservatif berbasis kecocokan merchant, periode eksplisit, dan token judul; hasil ambigu/lemah tetap `unverified`. Harga promo, harga normal, dan `verification_status` tidak diubah.
+- Menambahkan kolom provenance kampanye resmi ke snapshot, audit, workbook (`Verifikasi Kampanye Resmi`), catatan, run log, dan health summary; kampanye resmi ditulis ke `runtime/promo_official_campaigns.csv`.
+- `verify_outputs.py` kini juga mewajibkan dan memeriksa `runtime/promo_official_campaigns.csv`.
+- Menambah 16 tes resmi; total 235 tes lulus.
+
 ## 6 November 2026
 - Menggabungkan 27 modul tes menjadi 13 modul tematik; seluruh 219 kasus pytest tetap dipertahankan.
 - Menghapus dua fungsi `main()` ad-hoc di file tes karena seluruh eksekusi tes sudah dilakukan oleh pytest.

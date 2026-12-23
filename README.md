@@ -2,7 +2,16 @@
 
 Proyek ini memiliki review kandidat SKU secara manual, pencocokan identitas produk yang konservatif, pemisahan data fresh dan carry-forward, serta antrean harga yang tetap menyimpan kandidat di luar katalog utama. Riwayat perubahan ringkas tersedia di [CHANGELOG.md](CHANGELOG.md).
 
-Pipeline Python untuk mengambil data promo dari halaman publik Hemat.id, Katalogpromosi.com, dan Scanharga.com. Proyek ini mengambil teks/HTML serta metadata gambar yang tersedia di halaman. **Poster hanya direferensikan lewat URL; gambar tidak dibaca, tidak di-OCR, dan tidak dipakai untuk menebak harga.**
+Pipeline Python untuk mengambil data promo dari halaman publik Hemat.id, Katalogpromosi.com, dan Scanharga.com, ditambah feed resmi Alfagift untuk verifikasi kampanye. Proyek ini mengambil teks/HTML serta metadata gambar yang tersedia di halaman. **Poster hanya direferensikan lewat URL; gambar tidak dibaca, tidak di-OCR, dan tidak dipakai untuk menebak harga.**
+
+## Verifikasi kampanye resmi
+
+- Feed publik Alfagift (`https://blog.alfagift.id/promo/feed/`) dibaca tanpa login sebagai sumber peran `official_campaign_reference`. Feed ini hanya menghasilkan record kampanye, bukan baris produk/harga.
+- Item feed dianggap kampanye promo bila judul memuat penanda promo dan bukan artikel editorial (misalnya "update harga" atau "cara"). Tautan di luar host resmi ditolak.
+- Baris agregator ditandai `official_campaign_verified` hanya jika merchant sama, periode eksplisit sama/tumpang-tindih, dan token judul kampanye cukup kuat. Hasil ambigu atau lemah tetap `unverified`.
+- Verifikasi kampanye memakai kolom terpisah (`campaign_verification_status`, `official_campaign_key`, `official_campaign_title`, `official_campaign_url`, `official_campaign_match_score`, `official_campaign_match_basis`). Kolom `verification_status`, harga promo, dan harga normal tidak berubah: harga tetap berasal dari teks agregator sampai ada sumber resmi harga SKU.
+- Feed yang mengembalikan 401/403/429 atau redirect ke host lain dihentikan untuk run tersebut tanpa retry/peningkatan akses; collector tetap berjalan dengan data agregator. Feed dengan judul tanpa tahun/periode eksplisit tetap tersimpan sebagai kampanye `unknown` dan tidak dipakai untuk memverifikasi baris.
+- Ringkasan verifikasi tersedia di workbook (`Verifikasi Kampanye Resmi` dan `Catatan`), `runtime/promo_multisource_runlog.json`, `runtime/source_health_summary.json`, dan daftar lengkap di `runtime/promo_official_campaigns.csv`.
 
 ## Integritas referensi harga dan laporan katalog
 
@@ -47,8 +56,8 @@ Jangan menambahkan alias hanya karena dua nama terlihat mirip. Pastikan merek, m
 
 ## Tes regresi
 
-- Folder `tests/` diringkas menjadi 13 modul tematik agar lebih mudah dinavigasi.
-- Seluruh 219 kasus pytest tetap dipertahankan; penggabungan tidak mengurangi cakupan tes.
+- Folder `tests/` berisi 14 modul tematik agar lebih mudah dinavigasi.
+- Seluruh 219 tes regresi lama tetap dipertahankan dan ditambah tes adapter resmi; total 235 kasus pytest.
 - Jalankan `run.bat --test-only` untuk pemeriksaan offline atau `python -m pytest -q -p no:cacheprovider tests` dari root proyek.
 - Dua fungsi `main()` lama yang hanya memanggil ulang tes satu per satu dihapus; pytest menjadi runner tes.
 
@@ -57,7 +66,7 @@ Jangan menambahkan alias hanya karena dua nama terlihat mirip. Pastikan merek, m
 ```text
 .
 ├── src/          # collector, validasi, referensi harga, health check, dan ekspor
-├── tests/        # 13 modul tematik, 219 tes regresi offline
+├── tests/        # 14 modul tematik, 235 tes regresi offline
 ├── config/       # konfigurasi kategori dan alias SKU yang disetujui manual
 ├── data/         # seed referensi awal dan referensi yang ditinjau manual
 ├── output/       # katalog Excel/CSV; dibuat saat dijalankan, jangan commit
@@ -215,9 +224,10 @@ Batasan Tokku: ketentuan Tokku menyebut harga hanya untuk referensi, pencocokan 
 - `output/Daftar_Cari_Harga_Manual.xlsx` — lembar untuk mengisi referensi normal/pasar, termasuk pemeriksaan manual Hemat.id atau Tokku.
 - `output/Riwayat_Promo.csv` — seluruh promo yang pernah diamati, termasuk promo expired dan versi penawaran yang sudah digantikan.
 - `runtime/promo_multisource_catalog_images.csv` — URL poster/gambar yang ditemukan di halaman; bukan teks hasil pembacaan gambar.
-- `runtime/promo_multisource_runlog.json` — rincian request dan status collector tiap sumber.
-- `runtime/source_health_summary.json` — ringkasan status sumber, jumlah produk segar/data lama yang dipakai, kelengkapan bukti harga/periode, dan peringatan sumber.
-- Setelah ekspor, `src/verify_outputs.py` memeriksa workbook, CSV katalog, indeks URL gambar, serta JSON source-health. Script ini menggunakan lokasi proyek berdasarkan `__file__`, jadi aman untuk folder Windows yang mengandung spasi atau backslash di akhir path.
+- `runtime/promo_multisource_runlog.json` — rincian request dan status collector tiap sumber, termasuk ringkasan verifikasi kampanye resmi.
+- `runtime/promo_official_campaigns.csv` — daftar kampanye dari feed resmi Alfagift (judul, URL, periode, status) untuk audit kecocokan.
+- `runtime/source_health_summary.json` — ringkasan status sumber, jumlah produk segar/data lama yang dipakai, kelengkapan bukti harga/periode, peran/status feed resmi, dan peringatan sumber.
+- Setelah ekspor, `src/verify_outputs.py` memeriksa workbook, CSV katalog, indeks URL gambar, CSV kampanye resmi, serta JSON source-health. Script ini menggunakan lokasi proyek berdasarkan `__file__`, jadi aman untuk folder Windows yang mengandung spasi atau backslash di akhir path.
 - `runtime/promo_catalog_multisource_quality_report.json` — laporan kualitas output dan provenance.
 - `runtime/price_reference_quarantine.csv` — referensi harga yang ditolak dari matching, tetapi dipertahankan sebagai bukti audit; workbook menampilkannya pada sheet `Referensi Dikarantina`.
 - `runtime/price_reference_match_candidates.csv` — kandidat nama referensi yang mirip tetapi belum cocok exact; hanya untuk review manual dan tidak dipakai mengisi harga.

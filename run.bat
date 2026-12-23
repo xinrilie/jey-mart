@@ -144,7 +144,7 @@ if /I "%MODE%"=="sku_import" goto :import_sku_review
 echo.
 echo =====================================================
 echo TES LULUS. MULAI SCRAPING LIVE
-echo Sumber: Hemat.id, Katalogpromosi.com, Scanharga.com
+echo Sumber: Hemat.id, Katalogpromosi.com, Scanharga.com, Alfagift (feed resmi kampanye)
 echo =====================================================
 
 echo.

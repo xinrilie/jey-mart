@@ -97,7 +97,10 @@ FIELDS = [
     "campaign_discount_basis", "price_parse_method", "price_basis",
     "purchase_condition", "deal_type", "offer_text", "section",
     "source_url", "source_urls", "source_campaign_titles", "source_dataset",
-    "source_name", "source_names", "source_type", "verification_status", "source_verification_label", "merchant_resolution_method",
+    "source_name", "source_names", "source_type", "verification_status", "source_verification_label",
+    "campaign_verification_status", "official_campaign_key", "official_campaign_title",
+    "official_campaign_url", "official_campaign_match_score", "official_campaign_match_basis",
+    "merchant_resolution_method",
     "source_page_url", "source_item_url", "region_or_channel", "scraped_at", "freshness_status",
     "source_discount_claim_percent",
     "duplicate_count", "duplicate_group_id", "cross_dataset_duplicate", "overlapping_offer_count",
@@ -971,6 +974,12 @@ def load_source(path, source_label):
             "source_type": source_type_value,
             "verification_status": verification_status_value,
             "source_verification_label": source_verification_label(verification_status_value),
+            "campaign_verification_status": str(raw.get("campaign_verification_status") or "unverified").strip() or "unverified",
+            "official_campaign_key": str(raw.get("official_campaign_key") or "").strip() or None,
+            "official_campaign_title": str(raw.get("official_campaign_title") or "").strip() or None,
+            "official_campaign_url": str(raw.get("official_campaign_url") or "").strip() or None,
+            "official_campaign_match_score": str(raw.get("official_campaign_match_score") or "").strip() or None,
+            "official_campaign_match_basis": str(raw.get("official_campaign_match_basis") or "").strip() or None,
             "merchant_resolution_method": (raw.get("merchant_resolution_method") or "").strip() or merchant_resolution_method,
             "source_page_url": (raw.get("source_page_url") or "").strip() or None,
             "source_item_url": (raw.get("source_item_url") or "").strip() or None,
@@ -1087,6 +1096,44 @@ def load_source(path, source_label):
     return output
 
 
+OFFICIAL_CAMPAIGN_PROVENANCE_FIELDS = (
+    "campaign_verification_status",
+    "official_campaign_key",
+    "official_campaign_title",
+    "official_campaign_url",
+    "official_campaign_match_score",
+    "official_campaign_match_basis",
+)
+
+
+def _apply_official_campaign_fields(best, group):
+    """Carry a verified official-campaign match through duplicate merging."""
+    verified = [
+        row for row in group
+        if str(row.get("campaign_verification_status") or "").strip() == "official_campaign_verified"
+    ]
+    if not verified:
+        best["campaign_verification_status"] = str(best.get("campaign_verification_status") or "unverified").strip() or "unverified"
+        return
+
+    def score(row):
+        try:
+            return float(row.get("official_campaign_match_score") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    ordered = sorted(verified, key=score, reverse=True)
+    best["campaign_verification_status"] = "official_campaign_verified"
+    for field in OFFICIAL_CAMPAIGN_PROVENANCE_FIELDS[1:]:
+        for candidate in ordered:
+            value = str(candidate.get(field) or "").strip()
+            if value:
+                best[field] = value
+                break
+        else:
+            best[field] = None
+
+
 def merge_rows(rows):
     groups = OrderedDict()
     for row in rows:
@@ -1151,6 +1198,7 @@ def merge_rows(rows):
         best["source_type"] = " | ".join(source_types) or None
         verification = pipe_unique([r.get("verification_status") or "" for r in group])
         best["verification_status"] = " | ".join(verification) or None
+        _apply_official_campaign_fields(best, group)
         best["duplicate_count"] = sum(as_int(r.get("duplicate_count")) or 1 for r in group)
         best["retained_from_previous_run"] = any(truthy(r.get("retained_from_previous_run")) for r in group)
         best["freshness_status"] = combine_freshness_statuses([
@@ -1850,6 +1898,7 @@ def merge_equivalent_cross_source_offers(rows):
             best["source_dataset"] = " | ".join(OrderedDict.fromkeys(v for v in all_datasets if v)) or None
             best["source_type"] = " | ".join(OrderedDict.fromkeys(v for v in all_source_types if v)) or None
             best["verification_status"] = " | ".join(OrderedDict.fromkeys(v for v in all_verification if v)) or None
+            _apply_official_campaign_fields(best, cluster)
             best["region_or_channel"] = " | ".join(OrderedDict.fromkeys(v for v in all_region_channels if v)) or None
             best["freshness_status"] = combine_freshness_statuses([
                 m.get("freshness_status") or classify_row_freshness(m.get("scraped_at"), m.get("retained_from_previous_run"))
@@ -2723,6 +2772,7 @@ CLEAN_COLUMNS = [
     ("Kepastian Periode", "period_certainty"),
     ("Status Validasi Produk", "product_quality_label"),
     ("Verifikasi Sumber", "source_verification_label"),
+    ("Verifikasi Kampanye Resmi", "campaign_verification_display"),
     ("Status Referensi Harga", "reference_price_status_display"),
     ("Diagnostik Referensi Harga", "reference_price_match_diagnostic"),
     ("Metode Cocok SKU Referensi", "reference_price_identity_match_method"),
@@ -2764,6 +2814,18 @@ def display_status(row):
     return "Perlu verifikasi"
 
 
+def campaign_verification_display(row):
+    status = str(row.get("campaign_verification_status") or "").strip()
+    if status == "official_campaign_verified":
+        basis = str(row.get("official_campaign_match_basis") or "").strip()
+        if basis == "same_period+title_tokens":
+            return "Terverifikasi judul & periode oleh feed resmi"
+        if basis == "overlapping_period+title_tokens":
+            return "Terverifikasi judul & periode tumpang-tindih oleh feed resmi"
+        return "Terverifikasi oleh feed resmi"
+    return "Belum diverifikasi feed resmi"
+
+
 def display_notes(row):
     notes = []
     basis = row.get("discount_percent_basis")
@@ -2789,6 +2851,10 @@ def display_notes(row):
         notes.append("Tanggal diambil dari paragraf pembuka")
     if row.get("merchant_resolution_method") == "cross_source_corroboration_unverified":
         notes.append("Merchant dicocokkan dari penawaran lintas sumber; belum diverifikasi retailer resmi")
+    if str(row.get("campaign_verification_status") or "").strip() == "official_campaign_verified":
+        official_title = str(row.get("official_campaign_title") or "").strip()
+        suffix = f": {official_title}" if official_title else ""
+        notes.append(f"Kampanye cocok dengan feed resmi{suffix}; harga tetap dari teks agregator")
     if row.get("reference_normal_price") not in (None, ""):
         notes.append("Harga referensi bukan verifikasi resmi retailer; periksa tanggal, sumber, dan URL referensi")
         if row.get("reference_price_match_scope") == "cross_merchant":
@@ -2826,6 +2892,7 @@ def make_clean_row(row, review=False):
     item["display_deal_type"] = row.get("deal_type") or row.get("campaign_type") or ""
     item["product_category"], item["product_subcategory"] = classify_promo_category(row)
     item["display_notes"] = display_notes(row)
+    item["campaign_verification_display"] = campaign_verification_display(row)
     item["discount_basis_label"] = discount_basis_display(row)
     item["reference_price_status_display"] = reference_price_status_display(row)
     item["freshness_display"] = freshness_display_label(row.get("freshness_status"))

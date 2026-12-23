@@ -159,6 +159,12 @@ def build_summary(log: dict, *, now: datetime | None = None) -> dict:
         overall = "healthy"
         status_code = 0
 
+    raw_official = log.get("official_campaign_sources")
+    official_sources = {
+        str(name): (dict(value) if isinstance(value, dict) else {"status": "unknown"})
+        for name, value in raw_official.items()
+    } if isinstance(raw_official, dict) else {}
+
     summary = {
         "built_at": current.isoformat(timespec="seconds"),
         "collector_built_at": built_at.isoformat(timespec="seconds") if built_at else None,
@@ -186,6 +192,11 @@ def build_summary(log: dict, *, now: datetime | None = None) -> dict:
             "product_rows_after_exact_dedup": _as_int(log.get("product_rows_after_exact_dedup")),
             "carry_forward_decisions": log.get("carry_forward_decisions") if isinstance(log.get("carry_forward_decisions"), dict) else {},
         },
+        "official_campaigns_found": _as_int(log.get("official_campaigns_found")),
+        "offer_rows_official_campaign_verified": _as_int(log.get("offer_rows_official_campaign_verified")),
+        "offer_rows_official_campaign_unverified": _as_int(log.get("offer_rows_official_campaign_unverified")),
+        "official_campaign_match_ambiguous": _as_int(log.get("official_campaign_match_ambiguous")),
+        "official_campaign_sources": official_sources,
         "ocr_used": False,
         "images_downloaded_for_text_extraction": False,
         "sources": sources,
