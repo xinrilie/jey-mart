@@ -197,6 +197,7 @@ def build_summary(log: dict, *, now: datetime | None = None) -> dict:
         "offer_rows_official_campaign_unverified": _as_int(log.get("offer_rows_official_campaign_unverified")),
         "official_campaign_match_ambiguous": _as_int(log.get("official_campaign_match_ambiguous")),
         "official_campaign_sources": official_sources,
+        "ocr_queue": log.get("ocr_queue") if isinstance(log.get("ocr_queue"), dict) else {},
         "ocr_used": False,
         "images_downloaded_for_text_extraction": False,
         "sources": sources,

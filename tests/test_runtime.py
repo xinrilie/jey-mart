@@ -236,6 +236,13 @@ def _write_valid_outputs(root: Path) -> None:
         writer.writerow(["campaign_key", "source_name", "title", "url"])
         writer.writerow(["campaign-1", "Alfagift (resmi)", "Promo Contoh", "https://blog.alfagift.id/promo/"])
 
+    with (root / "runtime" / "promo_ocr_queue.csv").open(
+        "w", encoding="utf-8", newline=""
+    ) as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["queue_id", "source_name", "source_url", "image_url", "status"])
+        writer.writerow(["queue-1", "Scanharga.com", "https://example.invalid/promo", "https://example.invalid/poster.jpg", "pending"])
+
     (root / "runtime" / "source_health_summary.json").write_text(
         json.dumps({"overall_status": "healthy", "sources": {}}), encoding="utf-8"
     )
@@ -250,7 +257,7 @@ def test_verify_outputs_succeeds_in_project_path_with_spaces(tmp_path):
     assert report["ok"] is True
     assert report["errors"] == []
     assert report["sheets"] == ["Katalog"]
-    assert set(report["files"]) == {"workbook", "catalog_csv", "promo_history", "image_index", "official_campaigns", "source_health"}
+    assert set(report["files"]) == {"workbook", "catalog_csv", "promo_history", "image_index", "official_campaigns", "ocr_queue", "source_health"}
     assert all(item["ok"] for item in report["files"].values())
 
 # --- from test_verify_outputs.py ---
@@ -263,6 +270,18 @@ def test_verify_outputs_reports_missing_official_campaign_csv(tmp_path):
 
     assert report["ok"] is False
     assert any("official_campaigns tidak ditemukan" in error for error in report["errors"])
+
+
+# --- from test_verify_outputs.py ---
+def test_verify_outputs_reports_missing_ocr_queue_csv(tmp_path):
+    project_root = tmp_path / "project"
+    _write_valid_outputs(project_root)
+    (project_root / "runtime" / "promo_ocr_queue.csv").unlink()
+
+    report = verify_outputs(project_root)
+
+    assert report["ok"] is False
+    assert any("ocr_queue tidak ditemukan" in error for error in report["errors"])
 
 
 # --- from test_verify_outputs.py ---

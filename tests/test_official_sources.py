@@ -287,6 +287,7 @@ def test_collector_main_annotates_official_match_and_writes_campaign_csv(tmp_pat
     monkeypatch.setattr(collector, "OUT_IMAGES", runtime / "promo_multisource_catalog_images.csv")
     monkeypatch.setattr(collector, "OUT_LOG", runtime / "promo_multisource_runlog.json")
     monkeypatch.setattr(collector, "OUT_REJECTED_CANDIDATES", runtime / "promo_multisource_rejected_candidates.csv")
+    monkeypatch.setattr(collector, "OUT_OCR_QUEUE", runtime / "promo_ocr_queue.csv")
     monkeypatch.setattr(collector, "OUT_OFFICIAL_CAMPAIGNS", runtime / "promo_official_campaigns.csv")
     monkeypatch.setattr(collector, "TODAY", date(2026, 10, 20))
     monkeypatch.setattr(

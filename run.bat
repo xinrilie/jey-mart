@@ -182,6 +182,7 @@ echo SELESAI: KATALOG BERHASIL DIBUAT
 echo Excel : output\Katalog_Promo_Final.xlsx
 echo CSV   : output\Katalog_Promo_Final.csv
 echo Gambar: runtime\promo_multisource_catalog_images.csv (URL saja)
+echo OCR Queue: runtime\promo_ocr_queue.csv (kandidat review; OCR dijalankan terpisah)
 echo Health: runtime\source_health_summary.json
 echo Riwayat: output\Riwayat_Promo.csv (seluruh promo, termasuk expired)
 echo Harga acuan otomatis tersimpan di state\ (bukan data\)

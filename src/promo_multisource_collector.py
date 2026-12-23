@@ -43,6 +43,9 @@ from promo_official_sources import (
     annotate_products_with_official_campaigns, campaign_to_article_record,
     fetch_official_campaigns,
 )
+from promo_ocr_queue import (
+    build_ocr_queue, summarize_ocr_queue, write_ocr_queue,
+)
 
 ENGINE_DIR = Path(__file__).resolve().parent
 ROOT_DIR = ENGINE_DIR.parent
@@ -68,6 +71,7 @@ OUT_IMAGES = RUNTIME_DIR / "promo_multisource_catalog_images.csv"
 OUT_LOG = RUNTIME_DIR / "promo_multisource_runlog.json"
 OUT_REJECTED_CANDIDATES = RUNTIME_DIR / "promo_multisource_rejected_candidates.csv"
 OUT_OFFICIAL_CAMPAIGNS = RUNTIME_DIR / "promo_official_campaigns.csv"
+OUT_OCR_QUEUE = RUNTIME_DIR / "promo_ocr_queue.csv"
 REJECTED_PRODUCT_CANDIDATES: list[dict] = []
 
 # Hemat pages with a single retailer slug are preferred. Combined comparison
@@ -1760,6 +1764,8 @@ def main() -> None:
             row.setdefault("retained_from_previous_run", False)
             row["review_reason"] = row_review_reason(row)
         official_match_summary = annotate_products_with_official_campaigns(products, official_campaigns)
+        ocr_queue_rows = build_ocr_queue(products, all_articles, all_images, queued_at=now_iso())
+        ocr_queue_summary = summarize_ocr_queue(ocr_queue_rows)
 
         fresh_attributions_by_source = Counter()
         preserved_attributions_by_source = Counter()
@@ -1815,6 +1821,11 @@ def main() -> None:
                 for name in OFFICIAL_SOURCE_CONFIG
                 if name in source_health
             },
+            "ocr_queue": {
+                "path": OUT_OCR_QUEUE.relative_to(ROOT_DIR).as_posix(),
+                **ocr_queue_summary,
+                "ocr_executed": False,
+            },
             "source_health": source_health,
             "article_selection_policy": (
                 "Prioritize active/current and upcoming periods parsed from visible article titles; "
@@ -1845,10 +1856,10 @@ def main() -> None:
             "image_references_found": len(all_images),
             "rejected_non_product_candidates": len(REJECTED_PRODUCT_CANDIDATES),
             "rejection_reasons": dict(Counter(x.get("rejection_reason", "unknown") for x in REJECTED_PRODUCT_CANDIDATES)),
-            "output_files": [OUT_ALL.name, OUT_ARTICLES.name, OUT_IMAGES.name, OUT_REJECTED_CANDIDATES.name, OUT_OFFICIAL_CAMPAIGNS.name, OUT_LOG.name, OUT_HISTORY.name],
+            "output_files": [OUT_ALL.name, OUT_ARTICLES.name, OUT_IMAGES.name, OUT_REJECTED_CANDIDATES.name, OUT_OFFICIAL_CAMPAIGNS.name, OUT_OCR_QUEUE.name, OUT_LOG.name, OUT_HISTORY.name],
             "limitations": [
                 "Data aggregator diberi verification_status=aggregator_only; bukan verifikasi resmi retailer.",
-                "URL poster/gambar promo dicatat di promo_multisource_catalog_images.csv sebagai referensi visual; gambar tidak diunduh untuk membaca teks atau harga.",
+                "URL poster/gambar promo dicatat di promo_multisource_catalog_images.csv sebagai referensi visual; poster yang terkait kandidat review tanpa teks produk masuk ke promo_ocr_queue.csv untuk OCR selektif di luar collector, dan hasilnya tetap bukti review tanpa mengubah harga otomatis.",
                 "Artikel tanpa periode eksplisit dapat berstatus active_estimated atau unknown dan perlu diperiksa.",
                 "Situs yang mengembalikan 401/403/429 tidak dicoba dilewati.",
                 "Feed resmi hanya memverifikasi kecocokan judul/periode kampanye; harga dan detail SKU tetap berasal dari teks agregator sampai ada sumber resmi eksplisit.",
@@ -1877,6 +1888,7 @@ def main() -> None:
                 say(f"Peringatan: file snapshot duplikat lama tidak dapat dihapus ({obsolete_path.name}): {exc}")
         write_csv(OUT_ARTICLES, all_articles, ARTICLE_FIELDS)
         write_csv(OUT_IMAGES, all_images, IMAGE_FIELDS)
+        write_ocr_queue(OUT_OCR_QUEUE, ocr_queue_rows)
         write_csv(OUT_REJECTED_CANDIDATES, REJECTED_PRODUCT_CANDIDATES, [
             "source_name", "campaign_title", "source_url", "source_item_url",
             "raw_line", "product_text", "offer_text", "rejection_reason", "scraped_at",
@@ -1897,6 +1909,7 @@ def main() -> None:
         say(f"Carry-forward ditolak karena periode tidak jelas  : {carry_decisions.get('not_carried_unknown_period_grace_exceeded', 0)}")
         say(f"Baris perlu review        : {len(review)}")
         say(f"Referensi gambar katalog  : {len(all_images)}")
+        say(f"Antrean OCR review        : {len(ocr_queue_rows)}")
         say(f"Kandidat non-produk ditolak: {len(REJECTED_PRODUCT_CANDIDATES)}")
         say(f"Kampanye resmi ditemukan   : {len(official_campaigns)}")
         say(f"Baris cocok kampanye resmi : {official_match_summary['verified']}")

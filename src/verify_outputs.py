@@ -21,6 +21,7 @@ REQUIRED_FILES = {
     "promo_history": Path("output/Riwayat_Promo.csv"),
     "image_index": Path("runtime/promo_multisource_catalog_images.csv"),
     "official_campaigns": Path("runtime/promo_official_campaigns.csv"),
+    "ocr_queue": Path("runtime/promo_ocr_queue.csv"),
     "source_health": Path("runtime/source_health_summary.json"),
 }
 
@@ -71,7 +72,7 @@ def verify_outputs(root: Path = ROOT) -> dict[str, Any]:
             errors.append(f"Workbook tidak dapat dibuka: {workbook_path} ({exc})")
             report["files"]["workbook"]["ok"] = False
 
-    for key in ("catalog_csv", "promo_history", "image_index", "official_campaigns"):
+    for key in ("catalog_csv", "promo_history", "image_index", "official_campaigns", "ocr_queue"):
         if report["files"][key]["ok"]:
             problem = _check_csv(resolved[key])
             if problem:

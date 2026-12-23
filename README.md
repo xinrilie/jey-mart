@@ -13,6 +13,15 @@ Pipeline Python untuk mengambil data promo dari halaman publik Hemat.id, Katalog
 - Feed yang mengembalikan 401/403/429 atau redirect ke host lain dihentikan untuk run tersebut tanpa retry/peningkatan akses; collector tetap berjalan dengan data agregator. Feed dengan judul tanpa tahun/periode eksplisit tetap tersimpan sebagai kampanye `unknown` dan tidak dipakai untuk memverifikasi baris.
 - Ringkasan verifikasi tersedia di workbook (`Verifikasi Kampanye Resmi` dan `Catatan`), `runtime/promo_multisource_runlog.json`, `runtime/source_health_summary.json`, dan daftar lengkap di `runtime/promo_official_campaigns.csv`.
 
+## Antrean OCR selektif (lokal atau Colab)
+
+- Collector tidak mengunduh gambar dan tidak menjalankan OCR. Ia hanya menulis `runtime/promo_ocr_queue.csv` untuk poster yang terkait (a) baris review yang teks produknya kosong/tidak teridentifikasi, atau (b) artikel sukses yang tidak menghasilkan baris produk tekstual.
+- Antrean memfilter URL non-HTTP, SVG/ICO, serta gambar yang tampak seperti logo/ikon/avatar/placeholder, melakukan deduplikasi per artikel, dan membatasi maksimal 5 poster per artikel.
+- Worker terpisah `src/promo_ocr_worker.py` membaca antrean tersebut dan menulis `runtime/promo_ocr_results.csv` (`ocr_status`, `ocr_text`, `ocr_engine`, `ocr_confidence`, `error`, `processed_at`). Worker menghormati 401/403/429 tanpa retry dan tanpa melewati pembatasan; error per gambar dicatat tanpa menghentikan batch.
+- OCR hanya bukti review. Hasilnya tidak otomatis mengubah `promo_price`, `normal_price`, `verification_status`, atau status validasi produk.
+- Untuk laptop berspesifikasi rendah, jalankan collector secara lokal lalu proses antrean di Google Colab memakai `docs/colab/Promo_OCR_Queue_Colab.ipynb`: upload `src/promo_ocr_worker.py` dan `runtime/promo_ocr_queue.csv`, jalankan notebook, lalu unduh `promo_ocr_results.csv`.
+- Contoh lokal: `D:\Python312\python.exe -X utf8 src\promo_ocr_worker.py --queue runtime\promo_ocr_queue.csv --output runtime\promo_ocr_results.csv --lang eng+ind` (memerlukan Tesseract, Pillow, dan pytesseract).
+
 ## Integritas referensi harga dan laporan katalog
 
 - Referensi harga Hemat yang merchant-nya bertentangan dengan retailer pada URL katalog tidak lagi dipakai untuk pencocokan harga. Baris lama disimpan dalam `runtime/price_reference_quarantine.csv` dan ditampilkan pada sheet `Referensi Dikarantina`.
@@ -56,8 +65,8 @@ Jangan menambahkan alias hanya karena dua nama terlihat mirip. Pastikan merek, m
 
 ## Tes regresi
 
-- Folder `tests/` berisi 14 modul tematik agar lebih mudah dinavigasi.
-- Seluruh 219 tes regresi lama tetap dipertahankan dan ditambah tes adapter resmi; total 235 kasus pytest.
+- Folder `tests/` berisi 15 modul tematik agar lebih mudah dinavigasi.
+- Seluruh 219 tes regresi lama tetap dipertahankan dan ditambah tes adapter resmi serta antrean/worker OCR; total 249 kasus pytest.
 - Jalankan `run.bat --test-only` untuk pemeriksaan offline atau `python -m pytest -q -p no:cacheprovider tests` dari root proyek.
 - Dua fungsi `main()` lama yang hanya memanggil ulang tes satu per satu dihapus; pytest menjadi runner tes.
 
@@ -66,7 +75,7 @@ Jangan menambahkan alias hanya karena dua nama terlihat mirip. Pastikan merek, m
 ```text
 .
 ├── src/          # collector, validasi, referensi harga, health check, dan ekspor
-├── tests/        # 14 modul tematik, 235 tes regresi offline
+├── tests/        # 15 modul tematik, 249 tes regresi offline
 ├── config/       # konfigurasi kategori dan alias SKU yang disetujui manual
 ├── data/         # seed referensi awal dan referensi yang ditinjau manual
 ├── output/       # katalog Excel/CSV; dibuat saat dijalankan, jangan commit
@@ -226,8 +235,10 @@ Batasan Tokku: ketentuan Tokku menyebut harga hanya untuk referensi, pencocokan 
 - `runtime/promo_multisource_catalog_images.csv` — URL poster/gambar yang ditemukan di halaman; bukan teks hasil pembacaan gambar.
 - `runtime/promo_multisource_runlog.json` — rincian request dan status collector tiap sumber, termasuk ringkasan verifikasi kampanye resmi.
 - `runtime/promo_official_campaigns.csv` — daftar kampanye dari feed resmi Alfagift (judul, URL, periode, status) untuk audit kecocokan.
+- `runtime/promo_ocr_queue.csv` — antrean URL poster selektif untuk kandidat review tanpa teks produk; collector tidak mengunduh gambarnya.
+- `runtime/promo_ocr_results.csv` — hasil OCR opsional dari worker terpisah; hanya bukti review, tidak mengubah harga otomatis.
 - `runtime/source_health_summary.json` — ringkasan status sumber, jumlah produk segar/data lama yang dipakai, kelengkapan bukti harga/periode, peran/status feed resmi, dan peringatan sumber.
-- Setelah ekspor, `src/verify_outputs.py` memeriksa workbook, CSV katalog, indeks URL gambar, CSV kampanye resmi, serta JSON source-health. Script ini menggunakan lokasi proyek berdasarkan `__file__`, jadi aman untuk folder Windows yang mengandung spasi atau backslash di akhir path.
+- Setelah ekspor, `src/verify_outputs.py` memeriksa workbook, CSV katalog, indeks URL gambar, CSV kampanye resmi, antrean OCR, serta JSON source-health. Script ini menggunakan lokasi proyek berdasarkan `__file__`, jadi aman untuk folder Windows yang mengandung spasi atau backslash di akhir path.
 - `runtime/promo_catalog_multisource_quality_report.json` — laporan kualitas output dan provenance.
 - `runtime/price_reference_quarantine.csv` — referensi harga yang ditolak dari matching, tetapi dipertahankan sebagai bukti audit; workbook menampilkannya pada sheet `Referensi Dikarantina`.
 - `runtime/price_reference_match_candidates.csv` — kandidat nama referensi yang mirip tetapi belum cocok exact; hanya untuk review manual dan tidak dipakai mengisi harga.
