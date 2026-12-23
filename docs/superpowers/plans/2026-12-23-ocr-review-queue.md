@@ -9,5 +9,7 @@
 - [x] Worker `src/promo_ocr_worker.py`: downloads public images, stops on 401/403/429, pluggable engines (`tesseract` or local CPU `rapidocr`), writes `runtime/promo_ocr_results.csv` as review evidence only.
 - [x] Colab notebook `docs/colab/Promo_OCR_Queue_Colab.ipynb`.
 - [x] `verify_outputs.py`, docs, and offline tests updated.
+- [x] Full-run Colab notebook uses RapidOCR, clones the public repo, runs the whole queue, then validates and downloads results + review candidates.
+- [x] `src/promo_ocr_review.py` + `src/import_ocr_results.py`: validate OCR results against the queue and extract only explicit `Rp` price mentions with context into `runtime/promo_ocr_review_candidates.csv` (`needs_human_review`, reviewer columns blank).
 
-**Out of scope:** OCR results are not automatically applied to catalog rows; an explicit review/import step can be designed next.
+**Out of scope:** OCR results and extracted candidates are never automatically applied to catalog rows; prices remain unchanged until a human review step explicitly approves them.

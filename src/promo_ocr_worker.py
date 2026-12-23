@@ -47,6 +47,12 @@ def _text(value: object) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()
 
 
+def _ocr_text(value: object) -> str:
+    raw = str(value or "").replace("\r\n", "\n").replace("\r", "\n")
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in raw.split("\n")]
+    return "\n".join(line for line in lines if line)
+
+
 def fetch_image(url: str, *, session=None, timeout: int = TIMEOUT) -> dict:
     """Fetch a public image URL with conservative status reporting."""
     import requests
@@ -141,7 +147,7 @@ def run_ocr_worker(
             result["error"] = f"{type(exc).__name__}: {exc}"
             results.append(result)
             continue
-        cleaned_text = _text(text)
+        cleaned_text = _ocr_text(text)
         result["ocr_text"] = cleaned_text
         result["ocr_confidence"] = _text(confidence)
         if not cleaned_text:
@@ -194,7 +200,7 @@ def _format_rapidocr_result(result) -> tuple[str, str]:
         elif isinstance(item, str) and _text(item):
             lines.append(_text(item))
     confidence = f"{sum(scores) / len(scores):.4f}" if scores else ""
-    return " ".join(lines), confidence
+    return "\n".join(lines), confidence
 
 
 def _rapidocr_engine() -> Callable[[bytes, str], tuple[str, str]]:

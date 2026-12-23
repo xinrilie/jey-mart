@@ -386,7 +386,7 @@ def test_format_rapidocr_result_joins_text_and_averages_confidence():
         [None, "Teh Botol"],
     ]
     text, confidence = ocr_worker._format_rapidocr_result(result)
-    assert text == "Promo Susu Rp 10.000 Teh Botol"
+    assert text == "Promo Susu\nRp 10.000\nTeh Botol"
     assert confidence == "0.8500"
     assert ocr_worker._format_rapidocr_result(None) == ("", "")
     assert ocr_worker._format_rapidocr_result([]) == ("", "")
@@ -422,3 +422,17 @@ def test_main_supports_rapidocr_engine(tmp_path, monkeypatch, capsys):
     assert results[0]["ocr_status"] == "ok"
     assert results[0]["ocr_text"] == "Promo Susu Rp 10.000"
     assert "tidak mengubah harga" in capsys.readouterr().out
+
+
+def test_run_ocr_worker_preserves_line_breaks_in_ocr_text():
+    queue_row = ocr_queue.build_ocr_queue(
+        [_review_row()], [], [_image()], queued_at="2026-12-23T10:00:00+07:00"
+    )[0]
+    results = ocr_worker.run_ocr_worker(
+        [queue_row],
+        fetch_image=lambda url: {"status": "ok", "content": b"img", "content_type": "image/jpeg"},
+        ocr_image=lambda content, content_type: ("Line satu\n\nLine dua  \n", "0.9"),
+        engine_name="rapidocr",
+    )
+    assert results[0]["ocr_text"] == "Line satu\nLine dua"
+    assert results[0]["ocr_status"] == "ok"
