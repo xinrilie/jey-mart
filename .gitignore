@@ -1,23 +1,22 @@
-# Python bytecode and local caches
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.coverage
-htmlcov/
+# Node / Expo
+node_modules/
+.expo/
+dist/
+web-build/
+*.tsbuildinfo
 
-# Local virtual environments and secrets
-.venv/
-venv/
-env/
+# PHP / SQLite runtime data
+backend-php/data/*.sqlite
+backend-php/data/*.sqlite-*
+
+# Environment & secrets
 .env
 .env.*
 !.env.example
 
-# Generated pipeline outputs, scraping cache, and mutable local state
-output/
-runtime/
-state/
-
-# Temporary files
-*.tmp
+# OS / Editor / Logs
+.DS_Store
+Thumbs.db
+.vscode/
 *.log
+*.tmp
