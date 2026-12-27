@@ -9,6 +9,10 @@ web-build/
 backend-php/data/*.sqlite
 backend-php/data/*.sqlite-*
 
+# Local academic / EAS reports
+EAS_*.docx
+EAS_*.pdf
+
 # Environment & secrets
 .env
 .env.*
