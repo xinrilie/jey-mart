@@ -1,6 +1,6 @@
-# PromoKita Backend (PHP 8.2 + PDO SQLite)
+# JeyMart Backend (PHP 8.2 + PDO SQLite)
 
-Backend REST API berbasis PHP native (`PDO` SQLite) untuk aplikasi mobile/web PromoKita.
+Backend REST API berbasis PHP native (`PDO` SQLite) untuk aplikasi mobile/web JeyMart.
 
 ## Menjalankan Server PHP
 

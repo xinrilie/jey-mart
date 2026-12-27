@@ -1,6 +1,6 @@
-# PromoKita / JeyMart — Ringkasan Proyek & Handoff
+# JeyMart — Ringkasan Proyek & Handoff
 
-Dokumen ini merangkum arsitektur, fitur, perbaikan, dan status terkini proyek e-commerce **PromoKita / JeyMart** (`D:\Project\Mob`) untuk kebutuhan laporan **EAS Aplikasi Mobile** maupun kelanjutan pengembangan.
+Dokumen ini merangkum arsitektur, fitur, perbaikan, dan status terkini proyek e-commerce **JeyMart** (`D:\Project\JeyMart`) untuk kebutuhan laporan **EAS Aplikasi Mobile** maupun kelanjutan pengembangan.
 
 ---
 

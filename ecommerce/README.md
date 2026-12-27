@@ -1,4 +1,4 @@
-# PromoKita — E-Commerce (Expo + PHP API)
+# JeyMart — E-Commerce (Expo + PHP API)
 
 Aplikasi e-commerce gaya Shopee/Tokopedia untuk tugas kuliah: login, katalog produk, detail, keranjang, checkout, konfirmasi, riwayat, profil. Frontend **Expo / React Native** (Expo Router, bisa jalan di Web/Android/iOS) dan backend **PHP 8.2 REST API + PDO SQLite** (`../backend-php/`).
 

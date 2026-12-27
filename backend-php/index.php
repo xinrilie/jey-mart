@@ -60,7 +60,7 @@ try {
 
     // Health check
     if ($method === 'GET' && ($path === '/api/health' || $path === '/')) {
-        jsonResponse(['ok' => true, 'service' => 'PromoKita PHP API', 'php' => PHP_VERSION]);
+        jsonResponse(['ok' => true, 'service' => 'JeyMart PHP API', 'php' => PHP_VERSION]);
     }
 
     // ===== Auth =====
