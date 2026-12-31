@@ -11,9 +11,9 @@ Dokumen ini merangkum arsitektur, fitur, perbaikan, dan status terkini proyek e-
 - **Database**: SQLite (`backend-php/data/ecommerce.sqlite`) dengan `PRAGMA foreign_keys = ON`.
 
 ```text
-D:\Project\Mob\
+JeyMart/
 ├── backend-php/
-│   ├── config/database.php     # Koneksi PDO SQLite, schema v2, migrasi & seed
+│   ├── config/database.php     # Koneksi PDO SQLite, migrasi & seed
 │   ├── data/.htaccess          # Proteksi folder database dari akses HTTP langsung
 │   ├── lib/auth.php            # Token 64-hex, expiry 7 hari, revokasi, rate limit
 │   ├── lib/response.php        # CORS, JSON response, security headers
@@ -63,16 +63,14 @@ D:\Project\Mob\
 - **Alamat**: `GET /api/addresses`, `POST /api/addresses`, `PATCH /api/addresses/{id}` (allowlist kolom + menjaga minimal 1 alamat default), `DELETE /api/addresses/{id}` (otomatis mempromosikan alamat lain jika default dihapus), `POST /api/addresses/{id}/default`.
 - **Pesanan**:
   - `GET /api/orders`, `GET /api/orders/{id}`, `GET /api/orders/{id}/items` (cek kepemilikan order).
-  - `POST /api/orders` — transaksi atomik (`beginTransaction`): validasi kepemilikan `addressId`, validasi stok, simpan `address_snapshot` JSON di `orders`, simpan `order_items`, kurangi `stock` & tambah `sold_count`, kosongkan keranjang, nomor order berbasis tanggal WIB (`Asia/Jakarta`).
+  - `POST /api/orders` memvalidasi alamat dan stok lalu membuat pesanan, menyimpan snapshot alamat, mengurangi stok, dan mengosongkan keranjang dalam satu transaksi. Permintaan ulang dengan kunci yang sama dan pilihan yang sama mengembalikan pesanan yang sudah ada. Perubahan alamat atau metode pembayaran untuk kunci tersebut mendapat HTTP 409.
   - `POST /api/orders/{id}/complete` — ubah `status = 'selesai'` di database saat user menekan **"Pesanan Diterima"**.
 
-### Keamanan yang Sudah Diterapkan vs Batasan
-- **Sudah aman**: PDO prepared statements (`ATTR_EMULATE_PREPARES => false`), bcrypt `password_hash`, Bearer token 64-hex dengan expiry 7 hari (`TOKEN_TTL_SECONDS`), anti-IDOR pada cart/address/order, allowlist kolom update alamat, rate-limit brute-force (`429`), security headers (`nosniff`, `X-Frame-Options: DENY`), dan `.htaccess` di `data/`.
-- **Batasan / Bahan Evaluasi EAS**:
-  - `ALLOWED_ORIGIN` default masih `*` untuk dev lokal (harus dibatasi di production).
-  - Transport lokal masih HTTP (wajib HTTPS di production).
-  - Endpoint `/api/auth/security-question` masih bisa dipakai untuk enumerasi email jika diekspos ke publik.
-  - `manual_transfer` masih mock (belum ada upload bukti transfer / payment gateway).
+### Pengaturan deployment
+
+- API memakai parameter PDO, `password_hash`, sesi Bearer dengan masa berlaku tujuh hari, pemeriksaan kepemilikan data, dan pembatasan percobaan login dan reset kata sandi.
+- Gunakan `APP_ENV=production`, `ALLOWED_ORIGIN` yang sesuai, HTTPS, dan direktori SQLite di luar document root. Lihat [konfigurasi backend](../backend-php/README.md).
+- Pembayaran dan pelacakan pengiriman masih berupa simulasi demo.
 
 ---
 
@@ -91,34 +89,4 @@ D:\Project\Mob\
 
 ## 4. Cara Menjalankan & Verifikasi
 
-### Menjalankan di Laptop (Web)
-1. Terminal 1 (Backend PHP):
-   ```powershell
-   cd D:\Project\Mob\backend-php
-   php -S localhost:8000 index.php
-   ```
-2. Terminal 2 (Frontend Expo Web):
-   ```powershell
-   cd D:\Project\Mob\ecommerce
-   npx expo start --web
-   ```
-
-### Menjalankan di HP (Expo Go)
-1. Pastikan HP dan laptop di Wi-Fi yang sama, lalu cek IPv4 laptop (`ipconfig`, misal `192.168.1.15`).
-2. Terminal 1 (Backend PHP listen di semua interface):
-   ```powershell
-   cd D:\Project\Mob\backend-php
-   php -S 0.0.0.0:8000 index.php
-   ```
-3. Terminal 2 (Expo):
-   ```powershell
-   cd D:\Project\Mob\ecommerce
-   $env:EXPO_PUBLIC_API_URL="http://192.168.1.15:8000"
-   npx expo start
-   ```
-4. Scan QR dari aplikasi **Expo Go**. (Akun demo: `jey@demo` / `demo123`, jawaban keamanan: `kucing`).
-
-### Status Verifikasi Terakhir
-- `npx tsc --noEmit` (di `ecommerce/`): **Lulus (OK, 0 error)**.
-- `php -l` pada seluruh file `backend-php/`: **Lulus (0 syntax error)**.
-- `php test_api.php` (E2E API PHP): **ALL PHP API E2E TESTS PASSED**.
+Lihat [setup dan verifikasi](../README.md#getting-started) serta [checklist QA](../ecommerce/tests/qa-manual.md).

@@ -1,6 +1,14 @@
 <?php
 declare(strict_types=1);
 
+const DB_SCHEMA_VERSION = 5;
+const DEMO_EMAIL = 'jey@demo';
+
+function isDemoAccountDisabled(string $email): bool
+{
+    return getenv('APP_ENV') === 'production' && strcasecmp($email, DEMO_EMAIL) === 0;
+}
+
 function getDbConnection(): PDO
 {
     static $pdo = null;
@@ -8,12 +16,12 @@ function getDbConnection(): PDO
         return $pdo;
     }
 
-    $dataDir = __DIR__ . '/../data';
+    $dbPath = getenv('JEYMART_DB_PATH') ?: __DIR__ . '/../data/ecommerce.sqlite';
+    $dataDir = dirname($dbPath);
     if (!is_dir($dataDir)) {
         mkdir($dataDir, 0775, true);
     }
 
-    $dbPath = $dataDir . '/ecommerce.sqlite';
     $pdo = new PDO('sqlite:' . $dbPath, null, null, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -21,6 +29,7 @@ function getDbConnection(): PDO
     ]);
 
     $pdo->exec('PRAGMA foreign_keys = ON');
+    $pdo->exec('PRAGMA busy_timeout = 5000');
     initSchemaAndSeed($pdo);
 
     return $pdo;
@@ -51,10 +60,26 @@ function getSeedProducts(): array
 function initSchemaAndSeed(PDO $pdo): void
 {
     $version = (int)$pdo->query('PRAGMA user_version')->fetchColumn();
-    if ($version >= 3) {
+    if ($version >= DB_SCHEMA_VERSION) {
         return;
     }
 
+    $pdo->exec('BEGIN IMMEDIATE');
+    try {
+        $version = (int)$pdo->query('PRAGMA user_version')->fetchColumn();
+        if ($version < DB_SCHEMA_VERSION) {
+            migrateSchema($pdo, $version);
+            $pdo->exec('PRAGMA user_version = ' . DB_SCHEMA_VERSION);
+        }
+        $pdo->exec('COMMIT');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK');
+        throw $e;
+    }
+}
+
+function migrateSchema(PDO $pdo, int $version): void
+{
     if ($version === 1) {
         $cols = $pdo->query("PRAGMA table_info(orders)")->fetchAll();
         $hasSnapshot = false;
@@ -70,17 +95,25 @@ function initSchemaAndSeed(PDO $pdo): void
         $version = 2;
     }
 
-    if ($version === 2) {
-        $updStmt = $pdo->prepare(
-            'UPDATE products
-             SET category_id = ?, name = ?, slug = ?, price = ?, compare_at_price = ?, stock = ?, sold_count = ?, rating = ?, description = ?, image_key = ?
-             WHERE id = ?'
-        );
-        foreach (getSeedProducts() as $prod) {
-            [$id, $catId, $name, $slug, $price, $compare, $stock, $sold, $rating, $desc, $imgKey] = $prod;
-            $updStmt->execute([$catId, $name, $slug, $price, $compare, $stock, $sold, $rating, $desc, $imgKey, $id]);
+    if ($version === 2 || $version === 3) {
+        $prodCols = array_column($pdo->query("PRAGMA table_info(products)")->fetchAll(), 'name');
+        if (!in_array('image_url', $prodCols, true)) {
+            $pdo->exec('ALTER TABLE products ADD COLUMN image_url TEXT');
         }
-        $pdo->exec('PRAGMA user_version = 3');
+        $orderCols = array_column($pdo->query("PRAGMA table_info(orders)")->fetchAll(), 'name');
+        if (!in_array('idempotency_key', $orderCols, true)) {
+            $pdo->exec('ALTER TABLE orders ADD COLUMN idempotency_key TEXT');
+        }
+        $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_user_idempotency ON orders(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL');
+        $version = 4;
+    }
+
+    if ($version === 4) {
+        $orderCols = array_column($pdo->query('PRAGMA table_info(orders)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+        if (!in_array('idempotency_address_id', $orderCols, true)) {
+            $pdo->exec('ALTER TABLE orders ADD COLUMN idempotency_address_id INTEGER');
+            $pdo->exec('UPDATE orders SET idempotency_address_id = address_id WHERE idempotency_key IS NOT NULL');
+        }
         return;
     }
 
@@ -136,7 +169,8 @@ function initSchemaAndSeed(PDO $pdo): void
             sold_count INTEGER NOT NULL DEFAULT 0,
             rating REAL NOT NULL DEFAULT 0,
             description TEXT NOT NULL,
-            image_key TEXT NOT NULL
+            image_key TEXT NOT NULL,
+            image_url TEXT
         );
 
         CREATE TABLE IF NOT EXISTS carts (
@@ -171,9 +205,14 @@ function initSchemaAndSeed(PDO $pdo): void
             total REAL NOT NULL,
             payment_method TEXT NOT NULL CHECK(payment_method IN ('cod', 'manual_transfer')),
             status TEXT NOT NULL CHECK(status IN ('diproses', 'dikirim', 'selesai')),
+            idempotency_key TEXT,
+            idempotency_address_id INTEGER,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             created_at_ms INTEGER NOT NULL
         );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_user_idempotency
+        ON orders(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 
         CREATE TABLE IF NOT EXISTS order_items (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -207,18 +246,20 @@ function initSchemaAndSeed(PDO $pdo): void
         $prodStmt->execute($prod);
     }
 
-    // Seed demo user: jey@demo / demo123, answer: kucing
-    $demoPassHash = password_hash('demo123', PASSWORD_DEFAULT);
-    $demoAnswerHash = password_hash('kucing', PASSWORD_DEFAULT);
-    $pdo->prepare(
-        'INSERT OR IGNORE INTO users (id, name, email, password_hash, security_question, security_answer_hash)
-         VALUES (1, ?, ?, ?, ?, ?)'
-    )->execute(['Jey Demo', 'jey@demo', $demoPassHash, 'Nama hewan peliharaan pertama?', $demoAnswerHash]);
-
-    $pdo->prepare(
-        'INSERT OR IGNORE INTO addresses (id, user_id, label, recipient, phone, street, city, postal, is_default)
-         VALUES (1, 1, ?, ?, ?, ?, ?, ?, 1)'
-    )->execute(['Rumah', 'Jey Demo', '081234567890', 'Jl. Merdeka No. 10', 'Surabaya', '60111']);
-
-    $pdo->exec('PRAGMA user_version = 3');
+    if (!isDemoAccountDisabled(DEMO_EMAIL)) {
+        $insertDemo = $pdo->prepare(
+            'INSERT OR IGNORE INTO users (name, email, password_hash, security_question, security_answer_hash)
+             VALUES (?, ?, ?, ?, ?)'
+        );
+        $insertDemo->execute([
+            'Jey Demo', DEMO_EMAIL, password_hash('demo123', PASSWORD_DEFAULT),
+            'Nama hewan peliharaan pertama?', password_hash('kucing', PASSWORD_DEFAULT),
+        ]);
+        if ($insertDemo->rowCount() === 1) {
+            $pdo->prepare(
+                'INSERT INTO addresses (user_id, label, recipient, phone, street, city, postal, is_default)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 1)'
+            )->execute([(int)$pdo->lastInsertId(), 'Rumah', 'Jey Demo', '081234567890', 'Jl. Merdeka No. 10', 'Surabaya', '60111']);
+        }
+    }
 }

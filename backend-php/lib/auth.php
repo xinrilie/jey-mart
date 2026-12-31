@@ -77,7 +77,7 @@ function requireAuthUser(PDO $pdo): array
     $stmt->execute([$token]);
     $row = $stmt->fetch();
 
-    if (!$row) {
+    if (!$row || isDemoAccountDisabled($row['email'])) {
         errorResponse('Sesi berakhir, silakan login ulang', 401);
     }
 

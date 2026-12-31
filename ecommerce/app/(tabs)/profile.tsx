@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,12 +11,11 @@ import { useAuth } from '@/providers/AuthProvider';
 export default function ProfileScreen() {
   const router = useRouter();
   const { user, logout, refresh } = useAuth();
-  const [name, setName] = useState(user?.name ?? '');
+  const [draft, setDraft] = useState<{ userId: number; value: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (user) setName(user.name);
-  }, [user]);
+  const name = user && draft?.userId === user.id ? draft.value : user?.name ?? '';
+  const setName = (value: string) => setDraft(user ? { userId: user.id, value } : null);
 
   if (!user) {
     return (
@@ -38,7 +37,7 @@ export default function ProfileScreen() {
     setBusy(true);
     try {
       const updated = await updateProfile(user.id, { name: next });
-      if (updated) setName(updated.name);
+      if (updated) setDraft({ userId: user.id, value: updated.name });
       await refresh();
       await showAlert('Berhasil', 'Data akun diperbarui');
     } catch (e) {

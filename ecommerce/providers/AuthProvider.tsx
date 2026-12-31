@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { getCurrentUser, loginUser, logoutUser } from '@/services/api';
-import { clearSession, getSessionToken } from '@/lib/session';
+import { getSessionToken } from '@/lib/session';
 import type { User } from '@/services/types';
 
 interface AuthContextValue {
@@ -25,17 +25,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     const current = await getCurrentUser();
-    if (!current) {
-      await clearSession();
-      setUser(null);
-    } else {
+    const activeToken = await getSessionToken();
+    if (activeToken === token || (!activeToken && !current)) {
       setUser(current);
     }
     setReady(true);
   }, []);
 
   useEffect(() => {
-    refresh().catch(() => setReady(true));
+    let active = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const restore = () => {
+      refresh().catch(() => {
+        if (!active) return;
+        setReady(true);
+        retry = setTimeout(restore, 5000);
+      });
+    };
+    restore();
+    return () => {
+      active = false;
+      clearTimeout(retry);
+    };
   }, [refresh]);
 
   const login = useCallback(async (email: string, password: string) => {

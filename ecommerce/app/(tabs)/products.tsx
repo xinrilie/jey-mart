@@ -37,17 +37,17 @@ export default function ProductsScreen() {
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [sort, setSort] = useState<SortKey | ''>('');
   const [sheet, setSheet] = useState<null | 'category' | 'sort'>(null);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ key: string; products: Product[]; error: string | null } | null>(null);
   const { isQuickMenuOpen } = useQuickMenu();
 
-  useEffect(() => {
+  const [prevParamQ, setPrevParamQ] = useState(params.q);
+  if (params.q !== prevParamQ) {
+    setPrevParamQ(params.q);
     if (params.q !== undefined) {
       setQuery(params.q);
       setDebouncedQuery(params.q);
     }
-  }, [params.q]);
+  }
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query.trim()), 300);
@@ -64,15 +64,22 @@ export default function ProductsScreen() {
     sort: sort || undefined,
   }), [debouncedQuery, categoryId, sort]);
 
+  const filterKey = JSON.stringify(filter);
   useEffect(() => {
     let alive = true;
-    setLoading(true);
     getProducts(filter)
-      .then((data) => alive && setProducts(data))
-      .catch((e) => alive && setError(e instanceof Error ? e.message : 'Gagal memuat produk'))
-      .finally(() => alive && setLoading(false));
+      .then((data) => {
+        if (alive) setResult({ key: filterKey, products: data, error: null });
+      })
+      .catch((e) => {
+        if (alive) setResult({ key: filterKey, products: [], error: e instanceof Error ? e.message : 'Gagal memuat produk' });
+      });
     return () => { alive = false; };
-  }, [filter]);
+  }, [filter, filterKey]);
+
+  const loading = result?.key !== filterKey;
+  const error = loading ? null : result?.error ?? null;
+  const products = loading ? [] : result?.products ?? [];
 
   const categoryLabel = categoryId === null ? 'Semua' : (categories.find((c) => c.id === categoryId)?.name ?? 'Semua');
   const sortLabel = SORT_SHORT[sort] ?? 'Semua Urutan';

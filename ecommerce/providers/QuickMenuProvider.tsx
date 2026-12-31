@@ -10,7 +10,7 @@ import Reanimated, {
   withSpring,
   type SharedValue,
 } from 'react-native-reanimated';
-import { productImages } from '@/lib/productImages';
+import { getProductImageSource } from '@/lib/productImages';
 import { fmtRp } from '@/lib/format';
 import type { Product } from '@/services/types';
 
@@ -190,7 +190,7 @@ const QuickMenuOverlay = memo(function QuickMenuOverlay({
   }, [isQuickMenuOpen, cardData, bloomSV]);
 
   const product = cardData?.product;
-  const source = product ? (productImages[product.image_key] ?? productImages.p01) : productImages.p01;
+  const source = product ? getProductImageSource(product.image_key, product.image_url) : getProductImageSource('p01');
   const comparePrice = product?.compare_at_price;
   const hasCompare = product != null && comparePrice != null && comparePrice > product.price;
   const isFav = cardData?.isFav ?? false;
@@ -298,7 +298,7 @@ export function QuickMenuProvider({ children }: { children: ReactNode }) {
     setActiveIndexState(index);
   }, []);
   const closeMenu = useCallback(() => {
-    activeIndexSV.value = -1;
+    activeIndexSV.set(-1);
     setActiveIndexState(null);
     setCardDataState(null);
     setQuickMenuOpenState(false);

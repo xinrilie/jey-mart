@@ -16,6 +16,16 @@ const API_BASE_URL = (process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_URL).replac
 
 const SHIPPING_FLAT = 10000;
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = await getSessionToken();
   const headers: Record<string, string> = {
@@ -47,11 +57,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
-    if (res.status === 401 && path !== '/api/auth/login') {
+    if (res.status === 401 && token && path !== '/api/auth/login' && token === await getSessionToken()) {
       await clearSession();
     }
     const msg = typeof data.error === 'string' ? data.error : `Permintaan gagal (HTTP ${res.status})`;
-    throw new Error(msg);
+    throw new ApiError(msg, res.status);
   }
 
   return data as T;
@@ -138,9 +148,9 @@ export async function getCurrentUser(_userId?: number): Promise<User | null> {
   try {
     const data = await request<{ user: User }>('/api/auth/me');
     return data.user;
-  } catch {
-    await clearSession();
-    return null;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
   }
 }
 
@@ -161,16 +171,23 @@ export async function getCategories(): Promise<Category[]> {
 
 // ===== Products =====
 
-export async function getProducts(filter?: ProductFilter): Promise<Product[]> {
+export async function getProductsPage(filter?: ProductFilter): Promise<{ products: Product[]; total: number }> {
   const params = new URLSearchParams();
   if (filter?.search) params.set('search', filter.search);
   if (filter?.categoryId !== undefined) params.set('categoryId', String(filter.categoryId));
   if (filter?.minPrice !== undefined) params.set('minPrice', String(filter.minPrice));
   if (filter?.maxPrice !== undefined) params.set('maxPrice', String(filter.maxPrice));
   if (filter?.sort) params.set('sort', filter.sort);
+  if (filter?.limit !== undefined) params.set('limit', String(filter.limit));
+  if (filter?.offset !== undefined) params.set('offset', String(filter.offset));
   const qs = params.toString();
-  const data = await request<{ products: Product[] }>(`/api/products${qs ? `?${qs}` : ''}`);
-  return data.products;
+  const data = await request<{ products: Product[]; total?: number }>(`/api/products${qs ? `?${qs}` : ''}`);
+  return { products: data.products, total: data.total ?? data.products.length };
+}
+
+export async function getProducts(filter?: ProductFilter): Promise<Product[]> {
+  const { products } = await getProductsPage(filter);
+  return products;
 }
 
 export async function getProductById(id: number): Promise<Product | null> {
@@ -251,11 +268,16 @@ export async function clearCart(_userId: number): Promise<void> {
 
 export async function createOrder(
   _userId: number,
-  { addressId, paymentMethod }: { addressId: number; paymentMethod: 'cod' | 'manual_transfer' }
+  { addressId, paymentMethod, idempotencyKey }: { addressId: number; paymentMethod: 'cod' | 'manual_transfer'; idempotencyKey?: string }
 ): Promise<Order> {
+  const headers: Record<string, string> = {};
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey;
+  }
   const data = await request<{ order: Order }>('/api/orders', {
     method: 'POST',
-    body: JSON.stringify({ addressId, paymentMethod }),
+    headers,
+    body: JSON.stringify({ addressId, paymentMethod, idempotencyKey }),
   });
   notifyCartChanged();
   return data.order;

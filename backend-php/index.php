@@ -25,6 +25,7 @@ function castProduct(array $p): array
     $p['stock'] = (int)$p['stock'];
     $p['sold_count'] = (int)$p['sold_count'];
     $p['rating'] = (float)$p['rating'];
+    $p['image_url'] = $p['image_url'] ?? null;
     return $p;
 }
 
@@ -75,6 +76,9 @@ try {
         if ($name === '' || $email === '' || $password === '') {
             errorResponse('Nama, email, dan kata sandi wajib diisi', 400);
         }
+        if (isDemoAccountDisabled($email)) {
+            errorResponse('Email tersebut tidak dapat digunakan', 400);
+        }
         if (strlen($password) < 6) {
             errorResponse('Kata sandi minimal 6 karakter', 400);
         }
@@ -116,7 +120,7 @@ try {
         $stmt->execute([$email]);
         $row = $stmt->fetch();
 
-        if (!$row || !password_verify($password, $row['password_hash'])) {
+        if (!$row || isDemoAccountDisabled($email) || !password_verify($password, $row['password_hash'])) {
             errorResponse('Email atau kata sandi salah', 401);
         }
 
@@ -171,10 +175,9 @@ try {
         $stmt = $pdo->prepare('SELECT security_question FROM users WHERE email = LOWER(?)');
         $stmt->execute([$email]);
         $row = $stmt->fetch();
-        if (!$row) {
-            errorResponse('Email tidak ditemukan', 404);
-        }
-        jsonResponse(['securityQuestion' => $row['security_question']]);
+        // Return a generic fallback question when email is unknown to prevent account enumeration
+        $question = $row && !isDemoAccountDisabled($email) ? $row['security_question'] : 'Nama hewan peliharaan pertama?';
+        jsonResponse(['securityQuestion' => $question]);
     }
 
     if ($method === 'POST' && $path === '/api/auth/reset-password') {
@@ -195,7 +198,7 @@ try {
         $stmt->execute([$email]);
         $row = $stmt->fetch();
 
-        if (!$row || !password_verify($answer, $row['security_answer_hash'])) {
+        if (!$row || isDemoAccountDisabled($email) || !password_verify($answer, $row['security_answer_hash'])) {
             errorResponse('Jawaban keamanan salah atau email tidak ditemukan', 400);
         }
 
@@ -219,7 +222,7 @@ try {
     if ($method === 'GET' && $path === '/api/products/featured') {
         $limit = max(1, min(50, (int)($_GET['limit'] ?? 4)));
         $stmt = $pdo->prepare(
-            'SELECT id, category_id, name, slug, price, compare_at_price, stock, sold_count, rating, description, image_key
+            'SELECT id, category_id, name, slug, price, compare_at_price, stock, sold_count, rating, description, image_key, image_url
              FROM products
              ORDER BY rating DESC, sold_count DESC
              LIMIT ?'
@@ -231,7 +234,7 @@ try {
     }
 
     if ($method === 'GET' && $path === '/api/products') {
-        $sql = 'SELECT id, category_id, name, slug, price, compare_at_price, stock, sold_count, rating, description, image_key FROM products';
+        $whereSql = '';
         $clauses = [];
         $params = [];
 
@@ -253,28 +256,44 @@ try {
         }
 
         if ($clauses) {
-            $sql .= ' WHERE ' . implode(' AND ', $clauses);
+            $whereSql = ' WHERE ' . implode(' AND ', $clauses);
         }
 
+        $countStmt = $pdo->prepare('SELECT COUNT(*) FROM products' . $whereSql);
+        $countStmt->execute($params);
+        $total = (int)$countStmt->fetchColumn();
+
         $sort = (string)($_GET['sort'] ?? '');
-        $sql .= match ($sort) {
-            'name' => ' ORDER BY name ASC',
-            'price_asc' => ' ORDER BY price ASC',
-            'price_desc' => ' ORDER BY price DESC',
-            'rating' => ' ORDER BY rating DESC',
-            'terjual' => ' ORDER BY sold_count DESC',
+        $orderSql = match ($sort) {
+            'name' => ' ORDER BY name ASC, id ASC',
+            'price_asc' => ' ORDER BY price ASC, id ASC',
+            'price_desc' => ' ORDER BY price DESC, id ASC',
+            'rating' => ' ORDER BY rating DESC, id ASC',
+            'terjual' => ' ORDER BY sold_count DESC, id ASC',
             default => ' ORDER BY id ASC',
         };
+
+        $sql = 'SELECT id, category_id, name, slug, price, compare_at_price, stock, sold_count, rating, description, image_key, image_url FROM products'
+            . $whereSql
+            . $orderSql;
+
+        if (isset($_GET['limit']) && $_GET['limit'] !== '') {
+            $limit = max(1, min(100, (int)$_GET['limit']));
+            $offset = max(0, (int)($_GET['offset'] ?? 0));
+            $sql .= ' LIMIT ? OFFSET ?';
+            $params[] = $limit;
+            $params[] = $offset;
+        }
 
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
         $rows = array_map('castProduct', $stmt->fetchAll());
-        jsonResponse(['products' => $rows]);
+        jsonResponse(['products' => $rows, 'total' => $total]);
     }
 
     if ($method === 'GET' && preg_match('#^/api/products/(\d+)$#', $path, $m)) {
         $stmt = $pdo->prepare(
-            'SELECT id, category_id, name, slug, price, compare_at_price, stock, sold_count, rating, description, image_key
+            'SELECT id, category_id, name, slug, price, compare_at_price, stock, sold_count, rating, description, image_key, image_url
              FROM products WHERE id = ?'
         );
         $stmt->execute([(int)$m[1]]);
@@ -584,33 +603,52 @@ try {
         $body = getJsonBody();
         $addressId = (int)($body['addressId'] ?? 0);
         $paymentMethod = (string)($body['paymentMethod'] ?? '');
+        $rawIdemp = $_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? ($body['idempotencyKey'] ?? '');
+        if (!is_string($rawIdemp) || strlen(trim($rawIdemp)) > 128) {
+            errorResponse('Kunci checkout tidak valid', 400);
+        }
+        $idempotencyKey = trim($rawIdemp);
 
+        if ($addressId <= 0) {
+            errorResponse('Alamat pengiriman tidak valid', 400);
+        }
         if ($paymentMethod !== 'cod' && $paymentMethod !== 'manual_transfer') {
             errorResponse('Metode pembayaran tidak valid', 400);
         }
 
-        $addrStmt = $pdo->prepare('SELECT id, label, recipient, phone, street, city, postal FROM addresses WHERE id = ? AND user_id = ?');
-        $addrStmt->execute([$addressId, $user['id']]);
-        $addressRow = $addrStmt->fetch();
-        if (!$addressRow) {
-            errorResponse('Alamat pengiriman tidak valid', 400);
-        }
-        $addressSnapshot = json_encode([
-            'label' => $addressRow['label'],
-            'recipient' => $addressRow['recipient'],
-            'phone' => $addressRow['phone'],
-            'street' => $addressRow['street'],
-            'city' => $addressRow['city'],
-            'postal' => $addressRow['postal'],
-        ], JSON_UNESCAPED_UNICODE);
-
-        $pdo->beginTransaction();
+        $pdo->exec('BEGIN IMMEDIATE');
         try {
+            if ($idempotencyKey !== '') {
+                $dupStmt = $pdo->prepare(
+                    'SELECT id, order_number, user_id, address_id, address_snapshot, subtotal, shipping, total, payment_method, status, created_at, created_at_ms, idempotency_address_id
+                     FROM orders WHERE user_id = ? AND idempotency_key = ?'
+                );
+                $dupStmt->execute([$user['id'], $idempotencyKey]);
+                $existingOrder = $dupStmt->fetch();
+                $dupStmt->closeCursor();
+                if ($existingOrder) {
+                    if ($addressId !== (int)$existingOrder['idempotency_address_id'] || $paymentMethod !== $existingOrder['payment_method']) {
+                        throw new DomainException('Kunci checkout sudah digunakan untuk pilihan pesanan lain', 409);
+                    }
+                    unset($existingOrder['idempotency_address_id']);
+                    $pdo->exec('COMMIT');
+                    jsonResponse(['order' => castOrder($existingOrder)], 200);
+                }
+            }
+
+            $addrStmt = $pdo->prepare('SELECT label, recipient, phone, street, city, postal FROM addresses WHERE id = ? AND user_id = ?');
+            $addrStmt->execute([$addressId, $user['id']]);
+            $addressRow = $addrStmt->fetch();
+            if (!$addressRow) {
+                throw new DomainException('Alamat pengiriman tidak valid');
+            }
+            $addressSnapshot = json_encode($addressRow, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
             $cartStmt = $pdo->prepare('SELECT id FROM carts WHERE user_id = ?');
             $cartStmt->execute([$user['id']]);
             $cart = $cartStmt->fetch();
             if (!$cart) {
-                throw new RuntimeException('Keranjang tidak ditemukan');
+                throw new DomainException('Keranjang tidak ditemukan');
             }
             $cartId = (int)$cart['id'];
 
@@ -624,13 +662,13 @@ try {
             $cartItems = $itemsStmt->fetchAll();
 
             if (count($cartItems) === 0) {
-                throw new RuntimeException('Keranjang kosong');
+                throw new DomainException('Keranjang kosong');
             }
 
             $subtotal = 0.0;
             foreach ($cartItems as $item) {
                 if ((int)$item['qty'] > (int)$item['stock']) {
-                    throw new RuntimeException('Stok tidak mencukupi untuk ' . $item['name']);
+                    throw new DomainException('Stok tidak mencukupi untuk ' . $item['name']);
                 }
                 $subtotal += (float)$item['price'] * (int)$item['qty'];
             }
@@ -650,10 +688,13 @@ try {
             $nowMs = (int)round(microtime(true) * 1000);
 
             $orderInsert = $pdo->prepare(
-                "INSERT INTO orders (order_number, user_id, address_id, address_snapshot, subtotal, shipping, total, payment_method, status, created_at, created_at_ms)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'diproses', CURRENT_TIMESTAMP, ?)"
+                "INSERT INTO orders (order_number, user_id, address_id, address_snapshot, subtotal, shipping, total, payment_method, status, idempotency_key, idempotency_address_id, created_at, created_at_ms)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'diproses', ?, ?, CURRENT_TIMESTAMP, ?)"
             );
-            $orderInsert->execute([$orderNumber, $user['id'], $addressId, $addressSnapshot, $subtotal, SHIPPING_FLAT, $total, $paymentMethod, $nowMs]);
+            $orderInsert->execute([
+                $orderNumber, $user['id'], $addressId, $addressSnapshot, $subtotal, SHIPPING_FLAT, $total, $paymentMethod,
+                $idempotencyKey !== '' ? $idempotencyKey : null, $idempotencyKey !== '' ? $addressId : null, $nowMs,
+            ]);
             $orderId = (int)$pdo->lastInsertId();
 
             $itemInsert = $pdo->prepare(
@@ -669,19 +710,21 @@ try {
             }
 
             $pdo->prepare('DELETE FROM cart_items WHERE cart_id = ?')->execute([$cartId]);
-            $pdo->commit();
-
             $outStmt = $pdo->prepare(
                 'SELECT id, order_number, user_id, address_id, address_snapshot, subtotal, shipping, total, payment_method, status, created_at, created_at_ms
                  FROM orders WHERE id = ?'
             );
             $outStmt->execute([$orderId]);
-            jsonResponse(['order' => castOrder($outStmt->fetch())], 201);
+            $createdOrder = castOrder($outStmt->fetch());
+            $outStmt->closeCursor();
+            $pdo->exec('COMMIT');
+            jsonResponse(['order' => $createdOrder], 201);
+        } catch (DomainException $e) {
+            $pdo->exec('ROLLBACK');
+            errorResponse($e->getMessage(), $e->getCode() === 409 ? 409 : 400);
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            errorResponse($e->getMessage(), 400);
+            $pdo->exec('ROLLBACK');
+            throw $e;
         }
     }
 
@@ -736,5 +779,6 @@ try {
 
     errorResponse('Endpoint tidak ditemukan', 404);
 } catch (Throwable $e) {
-    errorResponse('Kesalahan server: ' . $e->getMessage(), 500);
+    error_log((string)$e);
+    errorResponse('Kesalahan server', 500);
 }

@@ -4,7 +4,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import type { Product } from '@/services/types';
-import { productImages } from '@/lib/productImages';
+import { getProductImageSource } from '@/lib/productImages';
 import { fmtRp } from '@/lib/format';
 import { useAuth } from '@/providers/AuthProvider';
 import { getFanAnglesWorklet, useQuickMenu } from '@/providers/QuickMenuProvider';
@@ -126,7 +126,7 @@ export default function ProductCard({
   const btnDy = useSharedValue([0, 0, 0, 0]);
   const startTx = useSharedValue(0);
   const startTy = useSharedValue(0);
-  const source = productImages[product.image_key] ?? productImages.p01;
+  const source = getProductImageSource(product.image_key, product.image_url);
   const comparePrice = product.compare_at_price;
   const hasCompare = comparePrice != null && comparePrice > product.price;
   const pct = hasCompare ? Math.round((1 - product.price / comparePrice) * 100) : 0;

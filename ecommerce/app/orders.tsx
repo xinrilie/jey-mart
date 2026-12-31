@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { computeTrackingStatus, getOrders } from '@/services/api';
@@ -19,6 +19,12 @@ export default function OrdersScreen() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
 
   const load = useCallback(async () => {
     if (!user) {
@@ -57,7 +63,7 @@ export default function OrdersScreen() {
           keyExtractor={(item) => String(item.id)}
           contentContainerStyle={styles.list}
           renderItem={({ item }) => {
-            const status = computeTrackingStatus(item, Date.now());
+            const status = computeTrackingStatus(item, nowMs);
             return (
               <Pressable style={styles.card} onPress={() => router.push({ pathname: '/order/[id]', params: { id: String(item.id) } })}>
                 <Text style={styles.order}>Pesanan No #{item.order_number}</Text>

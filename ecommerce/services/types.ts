@@ -37,6 +37,7 @@ export interface Product {
   rating: number;
   description: string;
   image_key: string;
+  image_url?: string | null;
 }
 
 export interface CartItem extends Product {
@@ -95,4 +96,6 @@ export interface ProductFilter {
   minPrice?: number;
   maxPrice?: number;
   sort?: 'name' | 'price_asc' | 'price_desc' | 'rating' | 'terjual';
+  limit?: number;
+  offset?: number;
 }

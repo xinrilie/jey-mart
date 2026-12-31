@@ -20,3 +20,11 @@ export const productImages: Record<string, number> = {
   p16: require('../assets/products/p16.jpg'),
   banner: require('../assets/products/banner.jpg'),
 };
+
+/** Resolve product image from dynamic URL when available, falling back to bundled local assets. */
+export function getProductImageSource(imageKey: string, imageUrl?: string | null): number | { uri: string } {
+  if (imageUrl && imageUrl.trim().length > 0) {
+    return { uri: imageUrl.trim() };
+  }
+  return productImages[imageKey] ?? productImages.p01;
+}
